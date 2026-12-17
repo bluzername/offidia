@@ -253,36 +253,40 @@ function aiTurnEl(items, results, last) {
 const AI_STEP_WORD = { denied: tt('거부함'), skipped: tt('건너뜀'), stopped: tt('중단됨') }
 /** 도구 호출 한 줄: 아이콘 · 무엇을 했는지 · 열기. 허용을 묻는 중이면 승인 카드 */
 function aiStepEl(call, res, busy) {
-  const name = call.function.name, def = AI_TOOL[name], label = def ? def.label : name
+  const name = call.function.name, def = aiAgentToolDef(name), label = def ? def.label : name
+  // 서버 설정이 지워졌거나 다시 연결하기 전(기록을 다시 그릴 때)에도 MCP 도구 줄은 외부 도구 모양을 지킨다
+  const mcp = !def && name.startsWith('mcp__'), write = def ? !!def.write : mcp
   if (res && res.status === 'ask' && res.ask) return aiAskEl(res.ask)
   const st = res && res.status !== 'ask' && res.status !== 'run' ? res.status : busy ? 'run' : 'stopped'
   const word = AI_STEP_WORD[st]
   const text = (word ? word + ' · ' : '') + ((res && res.summary) || label)
   const open = res && res.page && st === 'done' && pageById(res.page) ? h('a', { class: 'ai-step-open', href: '#p/' + res.page }, tt('열기')) : null
-  return h('div', { class: 'ai-step ' + st + (def && def.write ? ' w' : ''), dataset: { tool: name } },
-    h('div', { class: 'ai-step-r' }, st === 'run' ? h('span', { class: 'ai-spin', 'aria-hidden': 'true' }) : svgIcon(st === 'error' ? 'triangle-alert' : st === 'denied' ? 'ban' : aiToolIcon(name)),
+  return h('div', { class: 'ai-step ' + st + (write ? ' w' : ''), dataset: { tool: name } },
+    h('div', { class: 'ai-step-r' }, st === 'run' ? h('span', { class: 'ai-spin', 'aria-hidden': 'true' }) : svgIcon(st === 'error' ? 'triangle-alert' : st === 'denied' ? 'ban' : (def && def.icon) || (mcp ? 'globe' : 'sparkles')),
       h('span', { class: 'ai-step-t' }, text), open),
     res && res.detail && st === 'error' ? h('div', { class: 'ai-step-d' }, res.detail) : null,
     res && res.feedback ? h('div', { class: 'ai-step-fb' }, res.feedback) : null)
 }
 /** 승인 카드: 무엇을 어디에 바꾸는지와 미리보기(지금 → 바뀐 뒤), 허용 · 이 대화에서 모두 허용 · 거부 */
 function aiAskEl(a) {
+  const mcp = !!a.mcp // MCP 도구(ai-mcp.js): 문서가 아니라 이 파일 밖의 서버를 바꾼다
   const box = (cls, label, blocks) => { const md = h('div', { class: 'ai-md' }); aiFillBlocks(md, blocks); return h('div', { class: 'ai-prev ' + cls }, h('div', { class: 'ai-prev-l' }, label), md) }
   const btn = (label, kind, cls, title) => h('button', { type: 'button', class: 'ai-ask-b ' + cls, title, onclick: () => aiAnswer({ kind }) }, label)
-  const old = a.old && a.old.length ? a.old : null, add = a.blocks && a.blocks.length ? a.blocks : null
-  return h('div', { class: 'ai-ask', role: 'group', 'aria-label': tt('AI 편집 허용 요청'), dataset: { tool: a.name } },
+  const old = mcp ? null : a.old && a.old.length ? a.old : null, add = a.blocks && a.blocks.length ? a.blocks : null
+  return h('div', { class: 'ai-ask' + (mcp ? ' mcp' : ''), role: 'group', 'aria-label': mcp ? tt('MCP 도구 실행 허용 요청') : tt('AI 편집 허용 요청'), dataset: { tool: a.name } },
     h('div', { class: 'ai-ask-h' }, svgIcon(a.icon || 'pencil'), h('b', null, a.title)),
     h('div', { class: 'ai-ask-t' }, a.target),
     a.note ? h('div', { class: 'ai-ask-n' }, a.note) : null,
     a.view ? h('div', { class: 'ai-ask-n warn' }, tt('지금은 보기 모드입니다. 허용하면 편집 모드로 바꿉니다.')) : null,
     old ? box('old', add ? tt('지금', null, 'before') : tt('지울 내용'), old) : null,
-    add ? box('new', old ? tt('바뀐 뒤') : tt('넣을 내용'), add) : null,
-    h('div', { class: 'ai-ask-q' }, tt('AI가 문서를 바꾸려고 합니다. 허용할까요?')),
+    add ? box('new', old ? tt('바뀐 뒤') : mcp ? tt('요청 인자') : tt('넣을 내용'), add) : null,
+    h('div', { class: 'ai-ask-q' }, mcp ? tt('외부 MCP 서버로 이 요청을 보내려고 합니다. 허용할까요?') : tt('AI가 문서를 바꾸려고 합니다. 허용할까요?')),
     h('div', { class: 'ai-ask-bs' },
       btn(tt('허용'), 'allow', 'primary', tt('이번만 허용 (Enter)')),
-      btn(tt('이 대화에서 모두 허용'), 'always', '', tt('이 대화에서는 더 묻지 않고 바꿉니다')),
+      btn(tt('이 대화에서 모두 허용'), 'always', '', mcp ? tt('이 대화에서는 더 묻지 않고 실행합니다') : tt('이 대화에서는 더 묻지 않고 바꿉니다')),
       btn(tt('거부'), 'deny', 'danger', tt('거부하고 멈춤 (Esc)'))),
-    h('div', { class: 'ai-ask-hint' }, tt('바꾼 것은 Ctrl+Z로 되돌릴 수 있습니다. 다르게 하려면 아래에 적어 보내세요.')))
+    h('div', { class: 'ai-ask-hint' }, mcp ? tt('이 요청은 이 파일 밖의 서버에서 실행되며 Ctrl+Z로 되돌릴 수 없습니다. 다르게 하려면 아래에 적어 보내세요.')
+      : tt('바꾼 것은 Ctrl+Z로 되돌릴 수 있습니다. 다르게 하려면 아래에 적어 보내세요.')))
 }
 const aiDots = () => h('span', { class: 'ai-dots', 'aria-label': tt('응답을 기다리는 중') }, h('i'), h('i'), h('i'))
 /** 답 끝의 단추: 복사 · 다시 생성(마지막 답만) · 페이지에 추가. 글은 그 답의 마지막 단계 글 */
@@ -399,9 +403,15 @@ async function aiRun(p, pages) {
   const chat = AC.chat, model = aiModelOf(p)
   const ctl = typeof AbortController === 'function' ? new AbortController() : null
   const busy = AC.busy = { ctl, chat, msg: null, phase: 'stream', wait: null }
+  if (AC.chat === chat) aiPaintSend() // 연결을 기다리는 동안에도 멈춤 단추를 보인다
   try {
     for (let step = 1; ; step++) {
       const perm = AI_PERMS.includes(chat.perm) ? chat.perm : 'ask'
+      // MCP 서버의 도구 목록을 맞춘다(설정이 없거나 읽기만 모드면 곧바로 지나간다). 연결을 기다리는 중에 멈추면 응답 없이 끝낸다
+      if (perm !== 'read' && !aiNoToolsNow(p) && typeof aiMcpSync === 'function') {
+        await aiMcpSync({ signal: ctl ? ctl.signal : null })
+        if (ctl && ctl.signal.aborted) { chat.messages.push({ role: 'assistant', content: '', at: nowIso(), model: `${p.name} · ${model}`, stopped: true }); break }
+      }
       const vision = aiVisionSupport(p.id, model) !== 'no'
       const tools = aiNoToolsNow(p) ? null : aiToolSpecs(perm, { images: vision }) // 도구를 못 쓰는 줄 아는 모델에는 보내지 않는다
       const msg = { role: 'assistant', content: '', at: nowIso(), model: `${p.name} · ${model}` }
@@ -451,7 +461,7 @@ async function aiRun(p, pages) {
 async function aiRunTools(chat, msg, ctl) {
   let skip = '', go = true
   for (const call of msg.tool_calls) {
-    const def = AI_TOOL[call.function.name]
+    const def = aiAgentToolDef(call.function.name)
     const res = { role: 'tool', tool_call_id: call.id, name: call.function.name, content: '', at: nowIso(), status: 'run' }
     chat.messages.push(res)
     const stopped = ctl && ctl.signal.aborted
@@ -492,14 +502,18 @@ function aiAsk(chat, res, a, ctl) {
       // 채팅에 있던 초점은 허용 단추로(Enter 허용 · Esc 거부). 입력칸에 쓰던 글이 있으면 그대로 둔다
       const yes = AC.p.list.querySelector('.ai-ask .ai-ask-b.primary')
       if (yes && AC.el.contains(document.activeElement) && !AC.p.input.value.trim()) yes.focus({ preventScroll: true })
-    } else toastAction(tt('AI가 문서를 바꾸려고 허용을 기다립니다'), tt('보기'), () => { if (AC.chat !== chat) { AC.chat = chat; AC.perm = chat.perm } aiChatOpen() }, 10000)
+    } else toastAction(a && a.mcp ? tt('AI가 외부 도구 실행 허용을 기다립니다') : tt('AI가 문서를 바꾸려고 허용을 기다립니다'), tt('보기'), () => { if (AC.chat !== chat) { AC.chat = chat; AC.perm = chat.perm } aiChatOpen() }, 10000)
   })
 }
-/** 승인 카드의 답: allow · always(이 대화는 이제 묻지 않는다) · deny(feedback이 있으면 모델에 전하고 이어 간다) */
+/** 승인 카드의 답: allow · always(이 대화는 이제 묻지 않는다) · deny(feedback이 있으면 모델에 전하고 이어 간다)
+ *  MCP 도구의 'always'는 편집 권한이 아니라 이 대화의 MCP 자동 허용(chat.mcpAuto)만 켠다 */
 function aiAnswer(d) {
   const busy = AC.busy, w = busy && busy.wait
   if (!w) return
-  if (d.kind === 'always') { busy.chat.perm = 'auto'; if (AC.chat === busy.chat) AC.perm = 'auto'; aiPaintPerm() }
+  if (d.kind === 'always') {
+    if (w.res && w.res.ask && w.res.ask.mcp) busy.chat.mcpAuto = true
+    else { busy.chat.perm = 'auto'; if (AC.chat === busy.chat) AC.perm = 'auto'; aiPaintPerm() }
+  }
   w.finish(d)
 }
 function aiStop() { if (AC.busy && AC.busy.ctl) AC.busy.ctl.abort() }
@@ -523,6 +537,9 @@ function aiInsert(m) {
 }
 /** 설정 창 › AI 를 연다. 고친 값은 곧바로 저장되고, 아래 'offidia:ai-settings' 로 이 창을 다시 그린다 */
 function aiOpenSettings() { openAiSettings() }
+function aiOpenMcpSettings() {
+  Promise.resolve(openMcpSettings()).then(() => { if (AC.el) aiRender() })
+}
 // 설정 창에서 프로바이더 · 키 · 모델을 고치면: 모델 단추와(대화가 비었으면) 첫 안내를 다시 그린다. 답을 받는 중이면 단추만
 window.addEventListener('offidia:ai-settings', () => {
   if (!AC.el) return
@@ -559,7 +576,8 @@ function aiModelMenu(anchor) {
       action: () => { aiSaveSettings({ ...s, active: id }); aiPaintModel(); aiPaintAtts(); if (!AC.chat || !AC.chat.messages.length) aiRender() } })
   }
   if (items.length === 1) items.push({ label: tt('설정한 프로바이더가 없습니다'), off: true })
-  items.push({ section: tt('설정') }, { label: tt('모델 · 키 설정…'), icon: 'key-round', action: aiOpenSettings })
+  items.push({ section: tt('설정') }, { label: tt('모델 · 키 설정…'), icon: 'key-round', action: aiOpenSettings },
+    { label: tt('MCP 서버…'), icon: 'globe', action: aiOpenMcpSettings })
   openMenu(anchor.getBoundingClientRect(), items, { keyboard: true, cls: 'ai-menu' })
 }
 /** 편집 권한: 편집 전 묻기(기본) · 편집 자동 허용 · 읽기만. 대화마다 기억한다(새 채팅은 늘 묻기부터) */

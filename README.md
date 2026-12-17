@@ -150,6 +150,12 @@ are never written into the file. A local server keeps everything on your compute
 in its CORS setting (Ollama: `OLLAMA_ORIGINS=*`, LM Studio: **Enable CORS**) and give the model a context length of
 32k tokens or more. To use images with a local server, pick a model that reads images (a vision model).
 
+To use tools from an MCP server (Streamable HTTP), open the model menu › **MCP servers…**, enter the server URL
+and an optional Bearer token, check the connection and pick the tools to enable. MCP tools ask for permission
+before every call like write tools, are hidden in **Read only** mode, and are never undone by **Ctrl+Z** because
+they act outside the file. The browser calls the server directly, so the server must allow this page with CORS.
+Addresses and tokens stay in the browser and are never written into the file.
+
 ![Asking the AI chat to summarize Weekly Sync and move its action items to Launch Plan: it reads both pages, asks before adding a summary callout and three rows, and the new tasks appear in the Launch Plan table](docs/media/ai-chat.gif)
 
 ### Let other tools edit the file

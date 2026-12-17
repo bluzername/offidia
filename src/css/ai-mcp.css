@@ -1,0 +1,42 @@
+/* ---- MCP 서버 설정 (ai-mcp.js) — AI 프로바이더 설정과 같은 결 ---- */
+.modal.mcp-modal{width:min(560px,100%);max-height:88vh;overflow:auto}
+.mcp-form{gap:12px}
+.mcp-list{display:flex;flex-direction:column;gap:12px}
+.mcp-empty{margin:0}
+.mcp-srv{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.mcp-srv .ai-head{display:flex;align-items:center;gap:8px;min-width:0}
+.mcp-srv .ai-head b{flex:none;font-size:14px;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mcp-srv .ai-state{flex:1;min-width:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mcp-srv .ai-field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.mcp-srv .ai-field input{font:inherit;font-size:14px;width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);outline:none}
+.mcp-srv .ai-field input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--sel)}
+.mcp-srv .ai-field input.ai-key{font-family:var(--mono);font-size:13px;padding-right:36px}
+.mcp-srv .ai-field input.ai-base{font-family:var(--mono);font-size:13px}
+.mcp-srv .ai-keybox{position:relative;width:100%}
+.mcp-srv .ai-eye{position:absolute;right:3px;top:50%;translate:0 -50%;width:28px;height:24px;display:grid;place-items:center;border:0;border-radius:5px;background:none;color:var(--faint);cursor:pointer;padding:0}
+.mcp-srv .ai-eye:hover{background:var(--hover);color:var(--fg)}
+.mcp-srv .ai-eye .icn{width:15px;height:15px}
+.mcp-srv .ai-tools{display:flex;align-items:center;gap:8px;min-height:28px}
+.mcp-srv .ai-tools button{border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:999px;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer}
+.mcp-srv .ai-tools button:hover:not(:disabled){background:var(--hover)}
+.mcp-srv .ai-tools button:disabled{opacity:.5;cursor:default}
+.mcp-srv .ai-tools button.busy{cursor:progress}
+.mcp-srv .ai-msg{flex:1;min-width:0;font-size:12.5px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
+.mcp-srv .ai-msg.ok{color:var(--ok)}
+.mcp-srv .ai-msg.err{color:var(--danger)}
+.mcp-srv .ai-msg.warn{color:var(--warn)}
+.mcp-del{flex:none;width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:6px;background:none;color:var(--faint);cursor:pointer;padding:0}
+.mcp-del:hover{background:var(--hover);color:var(--danger)}
+.mcp-del .icn{width:14px;height:14px}
+.mcp-add-row{display:flex}
+.mcp-add{align-self:flex-start}
+.mcp-tools{border:1px solid var(--line);border-radius:8px;padding:6px 8px;max-height:190px;overflow:auto;display:flex;flex-direction:column;gap:5px;background:var(--bg)}
+.mcp-tools[hidden]{display:none}
+.mcp-tool{display:flex;align-items:flex-start;gap:7px;font-size:12.5px;line-height:1.4;color:var(--fg);cursor:pointer;min-width:0}
+.mcp-tool input{flex:none;margin:2px 0 0;accent-color:var(--accent)}
+.mcp-tool-t{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.mcp-tool-n{overflow-wrap:anywhere}
+.mcp-tool-d{font-size:11.5px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mcp-badge{flex:none;font-size:10.5px;line-height:16px;padding:0 6px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.mcp-badge.ro{color:var(--ok)}
+.mcp-badge.danger{color:var(--danger)}

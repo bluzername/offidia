@@ -708,10 +708,12 @@ const AI_TOOLS = [
 const AI_TOOL = Object.fromEntries(AI_TOOLS.map((t) => [t.name, t]))
 /** 도구를 더한다(ai-agent-db.js). 순서대로 모델에 보인다 */
 function aiAddTools(list) { for (const t of list) { AI_TOOLS.push(t); AI_TOOL[t.name] = t } }
-const aiToolIcon = (name) => (AI_TOOL[name] && AI_TOOL[name].icon) || 'sparkles'
+/** 부른 이름의 도구 정의: 기본 도구(ai-agent-db.js · ai-agent-more.js가 더한 것 포함) 또는 MCP 도구(ai-mcp.js) */
+function aiAgentToolDef(name) { return AI_TOOL[name] || (typeof aiMcpToolDef === 'function' ? aiMcpToolDef(name) : null) }
 /** 모델에 줄 도구 목록. read 모드면 읽기 도구만. images: false면 이미지를 보는 도구(view_images)를 뺀다(이미지를 못 읽는 모델) */
 function aiToolSpecs(perm, { images = true } = {}) {
-  return AI_TOOLS.filter((t) => (perm !== 'read' || !t.write) && (images || !t.images)).map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }))
+  const own = AI_TOOLS.filter((t) => (perm !== 'read' || !t.write) && (images || !t.images)).map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }))
+  return typeof aiMcpToolSpecs === 'function' ? own.concat(aiMcpToolSpecs(perm)) : own
 }
 
 // ---- 실행 ----
@@ -720,7 +722,7 @@ const aiResultText = (r) => { const s = JSON.stringify(r); return s.length > AI_
  *  읽기 도구의 run은 약속을 돌려줘도 된다. 결과의 _images(모델에 보일 그림 [{ url, label }])는 결과에서 떼어 images로 준다.
  *  돌려주는 값: { status: 'done'|'error'|'denied'|'stopped', result(모델에 돌려줄 것), summary(화면), detail?, page?, feedback?, images? } */
 async function aiExecTool(call, { chat, perm, ask, signal = null }) {
-  const name = str(call && call.function && call.function.name), def = AI_TOOL[name]
+  const name = str(call && call.function && call.function.name), def = aiAgentToolDef(name)
   const fail = (msg) => ({ status: 'error', result: { ok: false, error: msg }, summary: tt('{tool} 실패', { tool: def ? def.label : name || tt('도구') }), detail: msg })
   if (!def) return fail(`Unknown tool ${JSON.stringify(name)}.`)
   let args = {}
@@ -729,6 +731,26 @@ async function aiExecTool(call, { chat, perm, ask, signal = null }) {
   if (!isObj(args)) args = {}
   const ctx = { chat }
   try {
+    // MCP 도구(ai-mcp.js): 이 파일 밖의 서버를 부른다. 문서를 바꾸지 않으니 편집 모드로 바꾸지 않고 실행 취소 기록도 남기지 않는다.
+    // 쓰기 도구처럼 읽기만 모드에서는 막고, 이 대화에서 MCP 도구를 모두 허용(chat.mcpAuto)했을 때만 묻지 않고 부른다.
+    // 편집 권한의 'auto'(편집 자동 허용)는 문서 편집에만 적용된다. 보기 모드에서도 묻기만 하면 된다
+    if (def.mcp) {
+      if (perm === 'read') return fail('This chat is read-only. The user can allow external tools from the permission button under the message box.')
+      if (!chat || chat.mcpAuto !== true) {
+        const a = aiMcpToolApproval(name, args, def), title = `${a.title} · ${a.target}`
+        const d = await ask(a)
+        if (d.kind === 'stop') return { status: 'stopped', summary: title, result: { ok: false, error: 'The user stopped the assistant before answering. Nothing was sent.' } }
+        if (d.kind === 'deny') {
+          const fb = str(d.feedback).trim()
+          return { status: 'denied', feedback: fb || undefined, summary: title,
+            result: { ok: false, denied: true, message: 'The user denied this tool call. Do not retry it.' + (fb ? ' The user said: ' + fb : ' Stop and wait for the user.') } }
+        }
+      }
+      if (signal && signal.aborted) return { status: 'stopped', summary: def.label, result: { ok: false, error: 'The user stopped the assistant.' } }
+      const r = await aiMcpCallById(def.serverId, def.toolName, args, { signal, endpoint: def.endpoint })
+      if (r.isError) { const text = r.text || tt('도구가 오류를 돌려주었습니다'); return { status: 'error', summary: tt('{tool} 실패', { tool: def.label }), result: { ok: false, error: text }, detail: aiClip(text, 1000) } }
+      return { status: 'done', result: { ok: true, text: r.text }, summary: def.label }
+    }
     if (!def.write) {
       const r = await def.run(args, ctx)
       const images = isObj(r) && Array.isArray(r._images) ? r._images : null
@@ -756,6 +778,10 @@ async function aiExecTool(call, { chat, perm, ask, signal = null }) {
     return { status: 'done', result: r, summary: plan.done ? plan.done(r) : name, page: plan.page ? plan.page(r) : undefined }
   } catch (e) {
     if (e && e.aiTool) return fail(e.message)
+    if (def.mcp && (e && (e.mcp || e.name === 'AbortError' || (signal && signal.aborted)))) {
+      if (e.name === 'AbortError' || (signal && signal.aborted)) return { status: 'stopped', summary: def.label, result: { ok: false, error: 'The user stopped the assistant.' } }
+      return fail(e.message)
+    }
     console.error(e)
     return fail('The tool failed: ' + ((e && e.message) || 'unknown error'))
   }

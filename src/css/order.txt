@@ -25,6 +25,7 @@ trash-template-history.css
 export-import.css
 import-notion.css
 ai-providers.css
+ai-mcp.css
 ai-chat.css
 cloud.css
 app-update.css
