@@ -104,3 +104,6 @@
 .sc-choose.primary:hover{background:color-mix(in srgb,var(--accent) 88%,#000)}
 .sc-choose.danger{color:var(--danger)}
 @media (max-width:560px){.sc-sides{grid-template-columns:1fr}}
+
+.cl-form .x-row .cl-provider{max-width:100%;min-width:0}
+@media(max-width:520px){.modal.cl-modal{max-width:calc(100% - 24px);padding:18px}.cl-form>.x-row{flex-wrap:wrap;gap:6px}.cl-form .cl-provider{width:100%}}

@@ -337,7 +337,6 @@ async function connectFlow(why = 'connect', davAsked = false) {
   if (!hasFsa && davEligible()) return (await cloudConnectFlow(cloudLink())) ? true : null
   const name = FILE_NAME || tt('이 HTML 파일')
   const startHandle = await rememberedHandle()
-  const copyPath = !startHandle && IS_WINDOWS_PATH
   const alt = connectAlt(why), linked = !!cloudLink()
   // 본문은 한 줄: 이어 둔 클라우드 파일이 있으면 그것을, 없으면 이 파일을 고르라고만 한다(무엇을 고를 수 있는지는 단추가 말한다).
   // 끝줄은 다른 파일을 열려는 사람을 가져오기로 보낸다
@@ -349,16 +348,18 @@ async function connectFlow(why = 'connect', davAsked = false) {
     : [connectCloudAction(), { label: tt('파일 선택…'), value: 'pick', primary: true }])].filter(Boolean),
   onOpen: connectModalOpen })
   if (v === 'import') return importRoute(why, openImportDialog)
-  if (v === 'pick') {
-    // 처음(기억한 핸들이 없을 때)에는 이 파일의 경로를 클립보드에 넣어, 선택 창의 파일 이름 칸에 붙여 넣고 Enter로 바로 열게 한다. 클릭(사용자 제스처) 안에서, 선택 창을 열기 전에
-    if (copyPath && (await copyQuiet(FILE_PATH))) toast(tt('이 파일의 경로를 복사했습니다. 선택 창의 파일 이름 칸에 Ctrl+V를 누르고 Enter를 누르세요.'), 8000)
-    const r = await pickAndAdopt(startHandle)
-    // 문서가 아닌 파일(Markdown …)을 골랐고 가져오기를 골랐다. offidia JSON 문서는 고르기 창으로, 나머지는 importFiles
-    if (r && r.file) return importRoute(why, () => void offidiaRouteFiles([r.file], { frontmatter: !!lsGet(IMPORT_KEY, {}).frontmatter }))
-    return r ? true : null
-  }
+  if (v === 'pick') return connectLocalFile(startHandle, why)
   if (v === 'cloud') return connectCloud()
   return v === 'alt' ? false : null
+}
+async function connectLocalFile(startHandle, why = 'connect') {
+  const copyPath = !startHandle && IS_WINDOWS_PATH
+  // 처음(기억한 핸들이 없을 때)에는 이 파일의 경로를 클립보드에 넣어, 선택 창의 파일 이름 칸에 붙여 넣고 Enter로 바로 열게 한다. 클릭(사용자 제스처) 안에서, 선택 창을 열기 전에
+  if (copyPath && (await copyQuiet(FILE_PATH))) toast(tt('이 파일의 경로를 복사했습니다. 선택 창의 파일 이름 칸에 Ctrl+V를 누르고 Enter를 누르세요.'), 8000)
+  const r = await pickAndAdopt(startHandle)
+  // 문서가 아닌 파일(Markdown …)을 골랐고 가져오기를 골랐다. offidia JSON 문서는 고르기 창으로, 나머지는 importFiles
+  if (r && r.file) return importRoute(why, () => void offidiaRouteFiles([r.file], { frontmatter: !!lsGet(IMPORT_KEY, {}).frontmatter }))
+  return r ? true : null
 }
 /** 새 문서(S.detached)의 연결 안내: 지금 열린 HTML 파일이 아니라 새 파일이나 클라우드에 처음 저장한다(그 파일의 문서를 덮어쓰지 않게).
  *  why · 돌려주는 값은 connectFlow와 같다: true 연결됨 · false 다른 길(연결 없이 편집 · 사본 다운로드) · null 취소. */

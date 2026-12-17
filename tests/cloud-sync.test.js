@@ -205,14 +205,13 @@ function fakeGoogle() {
   eq('menu: item uses the cloud icon', item && item.icon, 'cloud')
   eq('menu: no separate cloud / HTML file / JSON items', item && item.others, 0)
   await page.click('.menu .item:has-text("클라우드 / 파일 / WebDAV에 연결")')
-  await page.click('.menu .item:has-text("클라우드 / 파일에 연결")')
   await page.waitForSelector('.modal')
   if (!(await page.$('.modal.cl-modal'))) await page.click('.modal .acts button:has-text("클라우드…")') // 연결 안내(파일 쓰기가 되는 브라우저) → 클라우드
   await page.waitForSelector('.modal.cl-modal')
   const localNote = await page.evaluate(() => (document.querySelector('.modal .cl-local') || {}).textContent || '')
   ok(/이 HTML 파일에는 저장되지 않습니다/.test(localNote) && /클라우드의 파일에만 저장/.test(localNote) && /연결하기 전 내용 그대로/.test(localNote), 'dialog: warns that this HTML file is not saved while connected', localNote)
   eq('dialog: the warning sits right under the intro', await page.evaluate(() => document.querySelector('.modal .cl-form').children[1].className), 'cl-local')
-  eq('dialog: provider dropdown lists Dropbox and Google Drive', await page.evaluate(() => [...document.querySelectorAll('.cl-provider option')].map((o) => [o.value, o.textContent])), [['dropbox', 'Dropbox'], ['gdrive', 'Google Drive']])
+  eq('dialog: provider dropdown lists the clouds and WebDAV', await page.evaluate(() => [...document.querySelectorAll('.cl-provider option')].map((o) => [o.value, o.textContent])), [['dropbox', 'Dropbox'], ['gdrive', 'Google Drive'], ['webdav','WebDAV']])
   eq('dialog: Dropbox selected first', await page.inputValue('.cl-provider'), 'dropbox')
   eq('dialog: only the selected provider pane is shown', await page.evaluate(() => [...document.querySelectorAll('.cl-prov')].map((s) => [s.dataset.provider, s.hidden])), [['dropbox', false], ['gdrive', true]])
   ok(await page.evaluate(() => document.querySelector('.cl-prov[data-provider="dropbox"] details.cl-app').open), 'dialog: app setup is open when no app key is set')
@@ -593,7 +592,6 @@ function fakeGoogle() {
 
   await gp.click('.ws-name'); await gp.waitForSelector('.menu')
   await gp.click('.menu .item:has-text("클라우드 / 파일 / WebDAV에 연결")')
-  await gp.click('.menu .item:has-text("클라우드 / 파일에 연결")')
   await gp.waitForSelector('.modal')
   if (!(await gp.$('.modal.cl-modal'))) await gp.click('.modal .acts button:has-text("클라우드…")')
   await gp.waitForSelector('.modal.cl-modal')

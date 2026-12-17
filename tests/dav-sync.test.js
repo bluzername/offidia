@@ -373,7 +373,7 @@ async function session(D, { cookie = false, secure = false } = {}) {
     const openAddress = async () => {
       await page.click('.ws-name')
       await page.getByRole('menuitem', { name: /클라우드 \/ 파일 \/ WebDAV에 연결/ }).click()
-      await page.getByRole('menuitem', { name: 'WebDAV 주소로 연결' }).click()
+      await page.selectOption('.cl-provider','webdav')
     }
     await openAddress()
     await page.getByLabel('WebDAV 문서 주소').fill(address)

@@ -7,15 +7,16 @@ const cloudWhen = (ms) => (ms ? new Date(ms).toLocaleString(UI_DATE_LOCALE) : ''
 const cloudSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB')
 
 /** 클라우드에 잇는다. link: 다시 이을 파일(로그인만 다시). true: 연결됨 */
-async function cloudConnectFlow(link = null, signal = null) {
+async function cloudConnectFlow(link = null, signal = null, choose = false) {
   cloudMirrorAsk = null // 연결 대화상자를 거치면 거기서 고른 값(이 HTML 파일에도 함께 저장 — cloud-mirror.js)
   let id = link && CLOUD[link.p] ? link.p : null
-  if (!(id && cloudReady(id) && cloudAuth(id))) {
+  if (choose || !(id && cloudReady(id) && cloudAuth(id))) {
     // 앱 키 때문에 로그인이 막히면(클라이언트 유형 · ID · 보안 비밀) 연결 화면을 원인과 함께 다시 열어 고치게 한다
     let keyErr = null
     for (;;) {
       id = await cloudDialog(keyErr ? keyErr.id : id, keyErr)
       if (!id || signal?.aborted) return false
+      if (typeof id === 'object') return id.connect()
       if (cloudAuth(id)) break
       const r = await cloudLogin(id)
       if (r === true) break
@@ -59,12 +60,34 @@ async function cloudConnectFlow(link = null, signal = null) {
 /** 저장할 곳(드롭다운) · 앱 키 · 계정. 고른 공급자 id 또는 null. keyErr: { id, msg } 앱 키를 고쳐야 하는 이유(그 칸에 보이고 등록 정보를 펼친다) */
 function cloudDialog(preset, keyErr = null) {
   const last = lsGet(CLOUD_LAST, '')
-  const sel = h('select', { class: 'cl-provider', 'aria-label': tt('저장할 곳') }, CLOUD_IDS.map((id) => h('option', { value: id }, CLOUD[id].name)))
-  sel.value = CLOUD[preset] ? preset : CLOUD[last] ? last : CLOUD_IDS[0]
-  const panes = CLOUD_IDS.map((id) => cloudPane(id, keyErr && keyErr.id === id ? keyErr.msg : ''))
-  const show = () => { for (const p of panes) p.el.hidden = p.id !== sel.value }
-  sel.addEventListener('change', show)
-  show()
+  const other = {}
+  if (!window.offidiaMobile) {
+    other.webdav = { name:'WebDAV', ...davAddressPane() }
+    if (hasFsa || S.detached) other.local = {
+      name:tt('로컬 파일'),
+      el:h('p',{class:'x-note'}, S.detached ? tt('이 문서는 아직 어디에도 저장되지 않은 새 문서입니다. 새 HTML 파일로 저장하면 이후의 편집 내용이 그 파일에 실시간으로 저장됩니다.') :
+        tt('지금 연 <b>{name}</b>을(를) 고르면 편집 내용이 그 파일에 실시간으로 저장됩니다.',{name:FILE_NAME}).replace(/<\/?b>/g,'')),
+      connect:async()=>S.detached ? saveAsNewFile() : connectLocalFile(await rememberedHandle())
+    }
+    if (davMaybe()) other.host = { name:location.host, el:h('p',null,tt('서버에 실시간 저장')), connect:()=>davConnect(true) }
+  }
+  const ids = [...CLOUD_IDS, ...Object.keys(other)]
+  const sel = h('select', { class:'cl-provider','aria-label':tt('저장할 곳') },
+    ids.map(id=>h('option',{value:id},(other[id] || CLOUD[id]).name)))
+  sel.value = ids.includes(preset) ? preset : ids.includes(last) ? last : CLOUD_IDS[0]
+  const panes = CLOUD_IDS.map(id=>cloudPane(id,keyErr?.id === id ? keyErr.msg : ''))
+  let primary
+  const show = () => {
+    for (const p of panes) p.el.hidden = p.id !== sel.value
+    for (const [id,p] of Object.entries(other)) p.el.hidden = id !== sel.value
+    const special = !!other[sel.value]
+    if (both) both.el.hidden = special
+    if (note) note.hidden = special || !!both?.value()
+    body.firstElementChild.hidden = body.lastElementChild.hidden = special
+    if (!primary) return
+    primary.textContent = sel.value === 'local' ? (S.detached ? tt('새 파일로 저장…') : tt('파일 선택…')) : special ? tt('연결') : tt('다음')
+  }
+  sel.addEventListener('change', () => { show(); const field = panes.find(p=>p.id===sel.value)?.first(); if (field) field.focus() })
   // 이 HTML 파일에는 저장되지 않는다는 경고와, 그 아래 "이 HTML 파일에도 함께 저장" 체크(켜면 경고를 감춘다 — cloud-mirror.js)
   const note = cloudLocalNote(), both = cloudMirrorRow(note)
   const body = h('div', { class: 'x-form cl-form' },
@@ -72,22 +95,33 @@ function cloudDialog(preset, keyErr = null) {
     note,
     both && both.el,
     h('label', { class: 'x-row' }, h('span', null, tt('저장할 곳')), sel),
+    Object.values(other).map(p=>p.el),
     panes.map((p) => p.el),
     h('p', { class: 'x-note' }, tt('로그인 정보와 앱 키는 이 브라우저에만 저장되고 HTML 파일 · 내보내기에는 들어가지 않습니다. 로컬 파일로 열면 같은 브라우저로 연 다른 HTML 파일도 이 저장소를 함께 쓰므로, 권한은 offidia 파일로만 좁혀 받습니다.')))
+  show()
   body.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing || !e.target.classList.contains('cl-key')) return
     e.preventDefault()
     const btn = body.closest('.modal') && body.closest('.modal').querySelector('.acts .primary')
     if (btn) btn.click()
   })
-  return modal({ title: tt('클라우드에 실시간 저장'), body, actions: [{ label: tt('취소') }, { label: tt('다음'), primary: true, run: () => {
+  return modal({ title: tt('실시간 저장'), body, actions: [{ label: tt('취소') }, { label: tt('다음'), primary: true, run: () => {
+    if (other[sel.value]) {
+      return other[sel.value]
+    }
     for (const p of panes) cloudSaveApp(p.id, p.value())
     lsSet(CLOUD_LAST, sel.value)
     if (both) { cloudMirrorAsk = both.value(); lsSet(MIRROR_PREF, cloudMirrorAsk) }
     return sel.value
-  } }], onOpen: ({ el }) => { const m = $('.modal', el); if (m) m.classList.add('cl-modal'); const need = panes.find((p) => p.id === sel.value && p.first()); if (need) need.first().focus() } })
+  } }], onOpen: ({el})=>{
+    $('.modal',el).classList.add('cl-modal')
+    primary = $('.acts .primary',el)
+    show()
+    const need = panes.find(p=>p.id===sel.value && p.first())
+    if (need) need.first().focus()
+  } })
     .then((id) => {
-      if (id && !cloudReady(id)) { toast(tt('{service} 앱 키를 넣어야 연결할 수 있습니다', { service: CLOUD[id].name }), 4000); return cloudDialog(id) }
+      if (typeof id === 'string' && !cloudReady(id)) { toast(tt('{service} 앱 키를 넣어야 연결할 수 있습니다', { service: CLOUD[id].name }), 4000); return cloudDialog(id) }
       return id
     })
 }
