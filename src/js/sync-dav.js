@@ -181,7 +181,7 @@ function davHandle(target, initial) {
 
 const davAddressKey = () => 'offidia:dav-address:' + (cloudHome || S.doc.docId)
 
-async function davConnectAddress() {
+function davAddressPane() {
   const address = h('input', { type: 'url', value: lsGet(davAddressKey(), ''), placeholder: 'https://server.example/offidia.html' })
   const user = h('input', { autocomplete: 'username' })
   const password = h('input', { type: 'password', autocomplete: 'current-password' })
@@ -189,9 +189,9 @@ async function davConnectAddress() {
   const body = h('div', { class: 'x-form cl-form' },
     row(tt('WebDAV 문서 주소'), address), row(tt('사용자 이름 (선택)'), user), row(tt('비밀번호 (선택)'), password),
     h('p', { class: 'x-note' }, tt('다른 출처에 연결하려면 서버에서 CORS를 허용해야 합니다. 로그인 정보는 이 연결에만 사용합니다.')))
-  if (!await modal({ title: tt('WebDAV 주소로 연결'), body,
-    actions: [{ label: tt('취소') }, { label: tt('연결'), value: true, primary: true }],
-    onOpen: () => address.focus() })) return false
+  return { el:body, connect:()=>davConnectAddress(address,user,password) }
+}
+async function davConnectAddress(address,user,password) {
   try {
     let url
     try { url = new URL(address.value.trim()) } catch { /* 아래에서 주소 오류 안내 */ }

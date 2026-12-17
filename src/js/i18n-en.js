@@ -2,6 +2,7 @@
 // 자리 정리는 node tools/i18n.mjs --sync 가 한다(원문이 처음 나오는 파일 순서로 묶는다). 값이 null 이면 아직 번역 전이라 원문이 보인다.
 // 값: 글자, 또는 복수형 { one, other }. {이름} 자리 표시는 원문과 같게 둔다.
 I18N.en = {
+  '로컬 파일': 'Local file',
   // i18n.js
   '저장하지 않은 새 문서': 'Unsaved new document',
   '언어를 바꾸면 창을 다시 열어 이 HTML 파일의 문서로 돌아갑니다. 저장하지 않은 새 문서는 사라집니다. 먼저 Ctrl+S로 저장하세요.': 'Changing the language reopens this window with this HTML file’s document. The unsaved new document will be lost. Press Ctrl+S to save it first.',
