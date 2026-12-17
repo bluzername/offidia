@@ -237,14 +237,20 @@ async function cloudChooseFile(id) {
   if (!pick) return null
   if (pick.id) return cloudHandle(id, files.find((f) => f.id === pick.id))
   const fname = fileSafe(pick.name.replace(/\.html?$/i, '')) + '.html'
-  const msg = tt('{service}에 올리는 중…', { service: P.name })
-  toast(msg, 10000)
-  // 큰 문서는 오래 걸린다: 알림에 올린 비율과 남은 시간을 붙인다(sync-progress.js). 올리는 동안에는 알림이 닫히지 않는다
-  const prog = saveTracker(() => { const b = prog.brief(); toastUpdate(b ? msg + ' ' + b : msg, 10000) })
+  // 알림이 아니라 위쪽 띠에 올리는 중과 올린 비율 · 남은 시간을 보인다(sync-progress.js). 올리기는 멈출 수 없어 [중단]이 없다
+  const at = { p: id, name: fname }, bar = (size, prog) => cloudBusyBar(at, 'write', size, prog)
+  bar(0)
+  let size = 0
+  const prog = saveTracker(() => bar(size, prog))
   try {
     const data = await docOutData(docOut(F.shell || pristineShell(), S.doc)) // 큰 문서는 Blob(core-fileformat.js)
+    size = typeof data === 'string' ? new Blob([data]).size : data.size
+    bar(size)
     return cloudHandle(id, await P.create(fname, data, (sent, total) => prog.progress(sent, total)))
-  } catch (e) { toast(cloudErrMsg(e), 5000); return null } finally { prog.stop() }
+  } catch (e) { toast(cloudErrMsg(e), 5000); return null } finally {
+    prog.stop()
+    if (bannerKind() === 'cloud-busy') { cloudBarHide(); renderStatus() } // 이어서 받을 때(cloudConnectFlow) [중단]이 달린 띠를 새로 그린다
+  }
 }
 
 // ---- 다시 잇기 띠: 묻기 · 진행 · 실패 (cloud-core.js의 cloudStartup · cloudResume이 띄운다) ----------
@@ -284,14 +290,18 @@ function cloudAskBar(link) {
 }
 let cloudBusyTarget = '' // 띠가 잇고 있는 곳: 상태 표시의 "동기화 중…" 뒤에 보인다(sync-file.js의 syncingNow)
 /** 잇는 동안: 무엇을 하는지와 [중단]. 단계만 바뀌면 글만 고친다 */
-// prog: 내려받는 동안의 진행(sync-progress.js의 loadTracker). 받은 비율의 막대와 '20% · 약 8초 남음'을 [중단] 앞에 보인다(progressBand).
-// stop: [중단]이 할 일. 없으면 다시 잇기(cloudResume)를 멈추고, [연결 끊고 편집]도 둔다. 있으면(연결 대화상자에서 고른 파일) [중단]만
+// step: 'stat' 파일 정보 확인 · 'read' 내려받기 · 'write' 새 파일로 올리기(연결 대화상자 — cloudChooseFile)
+// prog: 받거나 올리는 동안의 진행(sync-progress.js의 loadTracker · saveTracker). 비율의 막대와 '20% · 약 8초 남음'을 [중단] 앞에 보인다(progressBand).
+// stop: [중단]이 할 일. 없으면 다시 잇기(cloudResume)를 멈추고, [연결 끊고 편집]도 둔다. 있으면(연결 대화상자에서 고른 파일) [중단]만.
+//   올리기는 멈출 수 없어 단추를 두지 않는다. 올린 뒤 받을 때는 띠를 새로 그려 [중단]을 단다(cloudChooseFile이 올린 띠를 걷는다)
 function cloudBusyBar(link, step, size, prog, stop = null) {
-  const what = step === 'read' ? (size ? tt('최신 내용 내려받기 · {size}', { size: cloudSize(size) }) : tt('최신 내용 내려받기')) : tt('파일 정보 확인')
-  const fresh = bannerKind() !== 'cloud-busy'
+  const what = step === 'read' ? (size ? tt('최신 내용 내려받기 · {size}', { size: cloudSize(size) }) : tt('최신 내용 내려받기'))
+    : step === 'write' ? (size ? tt('새 파일로 올리기 · {size}', { size: cloudSize(size) }) : tt('새 파일로 올리기', null, 'step')) : tt('파일 정보 확인')
+  const fresh = bannerKind() !== 'cloud-busy', write = step === 'write'
   cloudBusyTarget = cloudTarget(link)
-  progressBand('cloud-busy', () => ttParts('{target}에 연결하는 중…', { target: h('b', null, cloudTarget(link)) }), what, step === 'read' ? prog : null, tt('최신 내용 내려받기'),
-    () => [h('button', { class: 'cl-bar-stop', onclick: stop || (() => cloudStop()) }, svgIcon('x'), tt('중단')), !stop && cloudLocalEditButton()].filter(Boolean))
+  progressBand('cloud-busy', () => ttParts('{target}에 연결하는 중…', { target: h('b', null, cloudTarget(link)) }), what, step === 'read' || write ? prog : null,
+    write ? tt('새 파일로 올리기', null, 'step') : tt('최신 내용 내려받기'),
+    () => (write ? [] : [h('button', { class: 'cl-bar-stop', onclick: stop || (() => cloudStop()) }, svgIcon('x'), tt('중단')), !stop && cloudLocalEditButton()].filter(Boolean)))
   if (fresh) renderStatus() // 상태 표시도 "동기화 중…"으로
 }
 /** 묻지 않고 잇다가 못 이었다: 이유와 [다시 시도](로그인이 필요하면 [로그인…]). 다시 시도는 물어 가며 잇는다 */

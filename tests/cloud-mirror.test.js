@@ -202,7 +202,7 @@ const FAKE_PICKER = () => {
   await page.waitForSelector('.modal h2:has-text("파일과 화면의 내용이 다릅니다")')
   eq('reopen: asks which side to keep, screen marked as having unsaved changes', await page.evaluate(() => [...document.querySelectorAll('.modal .sc-side')].map((e) => [e.dataset.side, e.querySelector('.sc-tag').textContent])),
     [['file', '이 화면을 연 뒤 바뀜'], ['screen', '저장 안 된 변경 있음']])
-  await page.click('.modal .acts button:has-text("지금 화면으로 파일 덮어쓰기")')
+  await page.click('.modal .sc-choose[data-pick="overwrite"]') // 화면 카드의 "지금 화면 내용 남기기"
   ok(await until(() => f.content.includes('MARK-OFFLINE')), 'reopen: this file\'s newer content uploaded to the cloud')
   // 이 파일의 핸들은 이 브라우저에 남지 않았다(가짜 핸들): 사용자가 고른 연결이라 바로 고르게 한다
   await page.waitForSelector('.modal h2:text-is("이 HTML 파일에도 저장")')

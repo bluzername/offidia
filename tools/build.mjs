@@ -230,8 +230,7 @@ if (assets.length) { // 문서 블록의 닫는 태그 바로 뒤에
   const at = html.indexOf(DOC_OPEN), end = Buffer.byteLength(html.slice(0, html.indexOf(DOC_CLOSE, at + DOC_OPEN.length) + DOC_CLOSE.length))
   out = Buffer.concat([out.subarray(0, end), assets, out.subarray(end)])
 }
-if (existingBuf && existingBuf.equals(out)) console.log(`변경 없음: ${rel(opt.out)} (${summary})`)
-else {
-  fs.writeFileSync(opt.out, out)
-  console.log(`빌드: ${rel(opt.out)} (${html === built.html ? summary : `버전 ${version}, css ${built.css.length}개, js ${built.js.length}개, ${out.length}바이트, 문서 보존`})`)
-}
+// 결과가 지금 파일과 바이트까지 같아도 언제나 다시 쓴다(건너뛰면 빌드가 안 된 것처럼 보인다). 같았으면 그렇다고 덧붙인다
+const same = !!existingBuf && existingBuf.equals(out)
+fs.writeFileSync(opt.out, out)
+console.log(`빌드: ${rel(opt.out)} (${html === built.html ? summary : `버전 ${version}, css ${built.css.length}개, js ${built.js.length}개, ${out.length}바이트, 문서 보존`})${same ? ' · 앞과 같은 내용을 다시 씀' : ''}`)

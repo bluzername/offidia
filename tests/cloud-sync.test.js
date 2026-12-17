@@ -258,8 +258,24 @@ function fakeGoogle() {
   ok(/\.html$/.test(await page.inputValue('.cl-newname')), 'pick: new file name defaults to <title>.html', await page.inputValue('.cl-newname'))
   await page.fill('.cl-newname', '내 노트')
   await page.waitForTimeout(400); await page.screenshot({ path: H.tmp('shot-cloud-pick.png') })
+  // 올리고 받는 동안: 알림이 아니라 위쪽 띠에 무엇을 하는지와 진행. 올리기는 멈출 수 없어 [중단]이 없고, 받기부터 [중단]
+  const busy = () => page.evaluate(() => { const b = document.querySelector('.banner[data-kind="cloud-busy"]'); return b && !b.hidden && { text: b.querySelector('[role=status]').textContent, step: b.querySelector('.cl-bar-step').textContent, stop: !!b.querySelector('.cl-bar-stop:not([hidden])'), local: !!b.querySelector('.cl-bar-local') } })
+  const progToast = () => page.evaluate(() => { const t = document.querySelector('.toast:not([hidden])'); return !!t && /올리는 중|내려받는 중/.test(t.textContent) })
+  D.delay = 400
   await primary()
+  await page.waitForFunction(() => document.querySelector('.banner[data-kind="cloud-busy"] .cl-bar-step')?.textContent.startsWith('새 파일로 올리기'))
+  const upBar = await busy()
+  ok(/Dropbox · 내 노트\.html에 연결하는 중…/.test(upBar.text), 'connect: uploading shown in the top banner, naming the file', upBar)
+  eq('connect: no stop button while uploading, no "disconnect and edit"', [upBar.stop, upBar.local], [false, false])
+  eq('connect: no progress toast while uploading', await progToast(), false)
+  await page.waitForFunction(() => /파일 정보 확인|최신 내용 내려받기/.test(document.querySelector('.banner[data-kind="cloud-busy"] .cl-bar-step')?.textContent || ''))
+  const downBar = await busy()
+  eq('connect: then checking / downloading in the same banner, with a stop button', [downBar && downBar.stop, downBar && downBar.local], [true, false])
+  eq('connect: no progress toast while downloading', await progToast(), false)
+  await page.waitForTimeout(300); await page.screenshot({ path: H.tmp('shot-cloud-connect-busy.png'), clip: { x: 0, y: 0, width: 1300, height: 110 } })
   await page.waitForFunction(() => window.offidia.status().cloud === 'dropbox')
+  D.delay = 0
+  eq('connect: banner gone once connected', await busy(), null)
   const f = [...D.files.values()][0]
   eq('connect: one file in the app folder', [D.files.size, f && f.name], [1, '내 노트.html'])
   const addArg = D.log.find((l) => l.path === '/2/files/upload').arg
@@ -404,6 +420,18 @@ function fakeGoogle() {
   eq('stop: auto-connect turned off', (await ls('offidia:cloud-link:' + homeId)).auto, undefined)
   ok(!!(await ls('offidia:cloud-link:' + homeId)), 'stop: link itself kept')
   eq('stop: stays in view mode', await page.evaluate(() => document.body.classList.contains('editing')), false)
+  // 문서 메뉴의 "클라우드 / 파일에 연결…"로 다시 잇기(파일에 쓸 수 없는 브라우저는 연결 대화상자의 길 — cloudConnectFlow): 같은 띠와 [중단].
+  // 중단하면 받던 요청을 끊고 이 파일의 내용에 머문다
+  void ev('void cloudConnectFlow(cloudLink())')
+  await page.waitForSelector('.banner[data-kind="cloud-busy"] .cl-bar-stop')
+  eq('menu connect: progress in the top banner, no "disconnect and edit" there', await page.evaluate(() => !!document.querySelector('.banner .cl-bar-local')), false)
+  await page.click('.banner .cl-bar-stop')
+  eq('menu connect stop: banner hidden at once', await bar(), '')
+  ok(/클라우드 연결을 중단했습니다/.test(await toastText()), 'menu connect stop: toast', await toastText())
+  await page.waitForTimeout(1900)
+  eq('menu connect stop: still not connected', (await status()).connected, false)
+  ok(!(await docStr()).includes('MARK-DRAFT'), 'menu connect stop: page was not replaced by the cloud content')
+  ok(!!(await ls('offidia:cloud-link:' + homeId)), 'menu connect stop: link kept')
   D.delay = 0
 
   // ---- 이어 둔 파일이 있어도 ✏️ 편집은 묻지 않고 잇지 않는다: 연결 안내에서 고른다(다른 문서를 가져오려고 편집을 켰을 수 있다) ----
