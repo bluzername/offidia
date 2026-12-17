@@ -16,7 +16,7 @@ async function cloudConnectFlow(link = null, signal = null, choose = false) {
     for (;;) {
       id = await cloudDialog(keyErr ? keyErr.id : id, keyErr)
       if (!id || signal?.aborted) return false
-      if (typeof id === 'object') return id.connect()
+      if (typeof id === 'object') return cloudOtherConnect(id)
       if (cloudAuth(id)) break
       const r = await cloudLogin(id)
       if (r === true) break
@@ -45,9 +45,7 @@ async function cloudConnectFlow(link = null, signal = null, choose = false) {
   cloudRemember(hd)
   if (S.mode === 'edit') lsSet(modeKey(), 'edit')
   // 이 HTML 파일에도 함께 저장(cloud-mirror.js): 대화상자에서 고른 대로, 대화상자를 거치지 않았으면 이어 둔 파일의 설정대로
-  if (cloudMirrorAsk === true) await mirrorEnable()
-  else if (cloudMirrorAsk === false) mirrorLinkSet({ mirror: false })
-  else await mirrorResume(true)
+  await mirrorApplyAsk()
   if (F.handle !== hd) return true // 함께 저장을 묻는 동안 연결이 바뀌었다
   // 저장 대상이 이 HTML 파일에서 클라우드로 바뀌었다: 이 파일에는 더 이상 저장되지 않는다는 것까지 알린다(cloudLocalNote).
   // 이 파일에도 함께 저장하면 그렇게 알린다
@@ -55,6 +53,17 @@ async function cloudConnectFlow(link = null, signal = null, choose = false) {
   else if (MIRROR.handle) toast(tt('{target}에 연결했습니다. 편집 내용이 클라우드와 이 HTML 파일에 함께 저장됩니다', { target: handleLabel(hd) }), 6000)
   else toast(tt('{target}에 연결했습니다. 이제 편집 내용은 이 HTML 파일이 아니라 클라우드에 저장됩니다', { target: handleLabel(hd) }), 6000)
   return true
+}
+
+/** 대화상자에서 클라우드가 아닌 곳(WebDAV 주소 · 로컬 파일 · 이 페이지를 내준 서버)을 골랐다: 그곳에 잇는다.
+ *  WebDAV 주소면 클라우드처럼 고른 대로 이 HTML 파일에도 함께 저장한다(cloud-mirror.js) */
+async function cloudOtherConnect(other) {
+  const ok = await other.connect()
+  if (!ok || !mirrorRemote()) return ok
+  const hd = F.handle
+  await mirrorApplyAsk()
+  if (F.handle === hd && MIRROR.handle) toast(tt('{target}에 연결했습니다. 편집 내용이 서버와 이 HTML 파일에 함께 저장됩니다', { target: handleLabel(hd) }), 6000)
+  return ok
 }
 
 /** 저장할 곳(드롭다운) · 앱 키 · 계정. 고른 공급자 id 또는 null. keyErr: { id, msg } 앱 키를 고쳐야 하는 이유(그 칸에 보이고 등록 정보를 펼친다) */
@@ -81,23 +90,26 @@ function cloudDialog(preset, keyErr = null) {
     for (const p of panes) p.el.hidden = p.id !== sel.value
     for (const [id,p] of Object.entries(other)) p.el.hidden = id !== sel.value
     const special = !!other[sel.value]
-    if (both) both.el.hidden = special
+    // 이 HTML 파일에도 함께 저장: 클라우드와 WebDAV 주소에서(로컬 파일 · 이 페이지를 내준 서버는 이 파일에 바로 저장한다)
+    if (both) both.el.hidden = special && sel.value !== 'webdav'
     if (note) note.hidden = special || !!both?.value()
-    body.firstElementChild.hidden = body.lastElementChild.hidden = special
+    intro.hidden = foot.hidden = special
     if (!primary) return
     primary.textContent = sel.value === 'local' ? (S.detached ? tt('새 파일로 저장…') : tt('파일 선택…')) : special ? tt('연결') : tt('다음')
   }
   sel.addEventListener('change', () => { show(); const field = panes.find(p=>p.id===sel.value)?.first(); if (field) field.focus() })
-  // 이 HTML 파일에는 저장되지 않는다는 경고와, 그 아래 "이 HTML 파일에도 함께 저장" 체크(켜면 경고를 감춘다 — cloud-mirror.js)
+  // 이 HTML 파일에는 저장되지 않는다는 경고(소개 바로 아래)와, 단추 줄 바로 위의 "이 HTML 파일에도 함께 저장" 체크(켜면 경고를 감춘다 — cloud-mirror.js).
+  // 체크는 스크롤되는 폼 밖, 단추 바로 위에 둔다(onOpen): 앱 등록 안내가 펼쳐져 폼이 길어도 늘 보이게
   const note = cloudLocalNote(), both = cloudMirrorRow(note)
+  const intro = h('p', { class: 'x-note' }, tt('편집 내용이 클라우드의 HTML 파일에 바로 저장되고, 다른 기기에서 열어 둔 화면에도 몇 초 안에 반영됩니다. 서버나 동기화 프로그램은 쓰지 않습니다.'))
+  const foot = h('p', { class: 'x-note' }, tt('로그인 정보와 앱 키는 이 브라우저에만 저장되고 HTML 파일 · 내보내기에는 들어가지 않습니다. 로컬 파일로 열면 같은 브라우저로 연 다른 HTML 파일도 이 저장소를 함께 쓰므로, 권한은 offidia 파일로만 좁혀 받습니다.'))
   const body = h('div', { class: 'x-form cl-form' },
-    h('p', { class: 'x-note' }, tt('편집 내용이 클라우드의 HTML 파일에 바로 저장되고, 다른 기기에서 열어 둔 화면에도 몇 초 안에 반영됩니다. 서버나 동기화 프로그램은 쓰지 않습니다.')),
+    intro,
     note,
-    both && both.el,
     h('label', { class: 'x-row' }, h('span', null, tt('저장할 곳')), sel),
     Object.values(other).map(p=>p.el),
     panes.map((p) => p.el),
-    h('p', { class: 'x-note' }, tt('로그인 정보와 앱 키는 이 브라우저에만 저장되고 HTML 파일 · 내보내기에는 들어가지 않습니다. 로컬 파일로 열면 같은 브라우저로 연 다른 HTML 파일도 이 저장소를 함께 쓰므로, 권한은 offidia 파일로만 좁혀 받습니다.')))
+    foot)
   show()
   body.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing || !e.target.classList.contains('cl-key')) return
@@ -107,6 +119,7 @@ function cloudDialog(preset, keyErr = null) {
   })
   return modal({ title: tt('실시간 저장'), body, actions: [{ label: tt('취소') }, { label: tt('다음'), primary: true, run: () => {
     if (other[sel.value]) {
+      if (both && !both.el.hidden) { cloudMirrorAsk = both.value(); lsSet(MIRROR_PREF, cloudMirrorAsk) }
       return other[sel.value]
     }
     for (const p of panes) cloudSaveApp(p.id, p.value())
@@ -116,6 +129,7 @@ function cloudDialog(preset, keyErr = null) {
   } }], onOpen: ({el})=>{
     $('.modal',el).classList.add('cl-modal')
     primary = $('.acts .primary',el)
+    if (both) $('.modal>.acts',el).before(both.el)
     show()
     const need = panes.find(p=>p.id===sel.value && p.first())
     if (need) need.first().focus()

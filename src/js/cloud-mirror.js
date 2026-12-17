@@ -1,6 +1,8 @@
 // ===================================================================
-// 클라우드에 연결된 동안 이 HTML 파일에도 함께 저장(고를 수 있다)
+// 클라우드(또는 주소로 이은 WebDAV)에 연결된 동안 이 HTML 파일에도 함께 저장(고를 수 있다)
 // ===================================================================
+// 아래에서 "클라우드"라고 한 것은 주소로 이은 WebDAV 서버(sync-dav.js의 davConnectAddress)도 같다(mirrorRemote).
+//   설정(mirror · ahead)은 클라우드면 이어 둔 클라우드 파일(cloud-link), WebDAV면 이은 주소의 기록(dav-link)에 남긴다(mirrorLink).
 // 저장 대상(F.handle)은 그대로 클라우드다: 충돌 판단 · 다른 기기의 변경 반영 · 저장 안 된 변경(dirty)은 클라우드를 기준으로 한다.
 // 이 설정을 켜면 같은 내용을 지금 연 이 HTML 파일에도 쓴다. 클라우드에 올리지 못하는 동안(오프라인)에도 이 파일에는 쓴다.
 // · 켜기: 클라우드 연결 대화상자의 체크, 또는 연결 메뉴(상태 표시)의 "이 HTML 파일에도 저장" 스위치. 이 파일을 한 번 골라 쓰기 권한을 준다.
@@ -21,40 +23,47 @@ const MIRROR = {
   rev: -1, doc: null, // 이 파일에 마지막으로 쓴 화면의 상태(S.rev · S.doc)
   timer: 0, first: 0, chain: Promise.resolve(), queued: false, writing: false,
   error: null, stop: '', // stop: 켜 두었는데 쓰지 못하는 이유 — 'need' 권한 · 파일이 필요 · 'changed' 다른 곳에서 바뀜 · 'error' 쓰기 실패
-  carried: '', // 부팅 때와 다른 docId로 이어 둔 클라우드 파일을 남긴 그 docId
+  carried: '', // 부팅 때와 다른 docId로 이어 둔 클라우드 파일(또는 WebDAV 주소의 기록)을 남긴 localStorage 열쇠
 }
 const MIRROR_PREF = 'offidia:cloud-mirror' // 연결 대화상자의 체크를 마지막으로 고른 값
 let cloudMirrorAsk = null // 연결 대화상자에서 고른 값(이번 연결): true 켜기 · false 끄기 · null 묻지 않았다(이어 둔 파일의 설정대로)
 
 /** 이 HTML 파일에 쓸 수 있는 환경인가: file:// 로 연 데스크톱 브라우저(File System Access API) · 새 문서가 아니다(그 문서의 파일은 이 파일이 아니다) */
 const mirrorAvailable = () => hasFsa && location.protocol === 'file:' && !!FILE_NAME && !window.offidiaMobile && !S.detached
-/** 이어 둔 클라우드 파일에 "이 HTML 파일에도 저장"이 켜져 있다 */
-const mirrorLinked = (link = cloudLink()) => !!(link && link.mirror) && mirrorAvailable()
+/** 함께 저장할 수 있는 저장 대상: 클라우드, 또는 주소로 이은 WebDAV(이 페이지를 내준 서버의 파일은 이 파일 그 자체라 뺀다) */
+const mirrorRemote = (hd = F.handle) => !!hd && (!!hd.cloud || (!!hd.dav && !!hd.davTarget))
+/** 함께 저장 설정을 남기는 자리: 클라우드는 이어 둔 클라우드 파일(cloud-link), WebDAV는 이은 주소의 기록(dav-link — sync-dav.js) */
+const mirrorLinkPrefix = (hd = F.handle) => (hd && hd.dav ? 'offidia:dav-link:' : 'offidia:cloud-link:')
+const mirrorLinkKey = (docId = cloudHome || S.doc.docId, hd = F.handle) => mirrorLinkPrefix(hd) + docId
+const mirrorLink = (hd = F.handle) => (hd && hd.dav ? davLink(hd) : cloudLink())
+/** 이어 둔 클라우드 파일(WebDAV 주소)에 "이 HTML 파일에도 저장"이 켜져 있다 */
+const mirrorLinked = (link = mirrorLink()) => !!(link && link.mirror) && mirrorAvailable()
 /** 화면에 이 파일에 아직 쓰지 않은 변경이 있다 */
 const mirrorPending = () => MIRROR.rev !== S.rev || MIRROR.doc !== S.doc
 const mirrorKey = (docId) => docId + '\u001f' + FILE_NAME // sync-connect.js의 handleKey와 같은 모양
 
 /** 이어 둔 클라우드 파일의 표시(mirror · ahead)를 켜고 끈다. 부팅 때와 다른 문서를 이 파일에 쓰고 있으면 그 docId의 자리도 고친다 */
 function mirrorLinkSet(patch) {
-  const l = cloudLink()
+  const l = mirrorLink()
   if (!l) return
   const n = { ...l }
   for (const [k, v] of Object.entries(patch)) { if (v) n[k] = true; else delete n[k] }
   if (JSON.stringify(n) === JSON.stringify(l)) return
-  lsSet(cloudLinkKey(), n)
-  if (MIRROR.carried) lsSet('offidia:cloud-link:' + MIRROR.carried, n)
+  lsSet(mirrorLinkKey(), n)
+  if (MIRROR.carried && MIRROR.carried.startsWith(mirrorLinkPrefix())) lsSet(MIRROR.carried, n)
 }
 /** 이 파일이 클라우드보다 앞서 있나(ahead)를 고친다: 이 파일에 쓴 마지막 상태가 클라우드에 저장된 것보다 새로우면 앞서 있다 */
 function mirrorAheadCheck() {
-  const l = cloudLink()
+  const l = mirrorLink()
   if (l && !!l.ahead !== MIRROR.rev > S.savedRev) mirrorLinkSet({ ahead: MIRROR.rev > S.savedRev })
 }
 /** 클라우드에 저장했다(sync-file.js의 writeNow): 이 파일이 앞서 있던 것을 걷는다 */
-function mirrorCloudSaved() { if (cloudLink()?.ahead) mirrorAheadCheck() }
+function mirrorCloudSaved() { if (mirrorLink()?.ahead) mirrorAheadCheck() }
 /** adopt: 클라우드에 (다시) 이을 때 이 파일이 클라우드보다 앞서 있으면 저장 안 된 변경처럼 다룬다(클라우드 내용으로 말없이 바꾸지 않게) */
 function cloudLocalAhead(hd) {
-  const l = cloudLink()
-  return !!(hd && hd.cloud && l && l.ahead && l.p === hd.cloud && l.id === hd.ref.id && mirrorAvailable())
+  if (!mirrorRemote(hd) || !mirrorAvailable()) return false
+  const l = mirrorLink(hd)
+  return !!(l && l.ahead && (!hd.cloud || (l.p === hd.cloud && l.id === hd.ref.id)))
 }
 
 async function mirrorPersist(hd, docId) { if (isRealHandle(hd)) { try { await idb('put', mirrorKey(docId), hd) } catch { /* 다음에 다시 고르면 된다 */ } } }
@@ -66,18 +75,18 @@ async function mirrorCanWrite(hd) { try { return (await hd.queryPermission({ mod
 /** 부팅 때와 다른 문서를 이 파일에 썼다: 다음에 열 때의 docId로도 이어 둔 클라우드 파일과 핸들을 남긴다 */
 function mirrorCarry(doc) {
   if (doc.docId === cloudHome) return
-  const l = cloudLink()
+  const l = mirrorLink()
   if (!l) return
-  const k = 'offidia:cloud-link:' + doc.docId
+  const k = mirrorLinkKey(doc.docId)
   if (JSON.stringify(lsGet(k, null)) !== JSON.stringify(l)) lsSet(k, l)
-  if (MIRROR.carried !== doc.docId) {
-    if (MIRROR.carried) lsSet('offidia:cloud-link:' + MIRROR.carried, null) // 그사이 또 다른 문서를 불러왔다: 앞서 남긴 자리는 걷는다
-    MIRROR.carried = doc.docId
+  if (MIRROR.carried !== k) {
+    if (MIRROR.carried) lsSet(MIRROR.carried, null) // 그사이 또 다른 문서를 불러왔다: 앞서 남긴 자리는 걷는다
+    MIRROR.carried = k
     void mirrorPersist(MIRROR.handle, doc.docId)
   }
 }
 /** 클라우드 연결을 잊는다(cloudForget): 다른 docId로 남겨 둔 자리도 걷는다 */
-function mirrorForgetCarried() { if (MIRROR.carried) { lsSet('offidia:cloud-link:' + MIRROR.carried, null); MIRROR.carried = '' } }
+function mirrorForgetCarried() { if (MIRROR.carried) { lsSet(MIRROR.carried, null); MIRROR.carried = '' } }
 
 // ---- 켜기 · 다시 켜기 · 끄기 ----------------------------------------------------------
 /**
@@ -93,7 +102,7 @@ async function mirrorStart(hd, interactive, how = 'auto') {
     if (interactive) toast(tt('파일을 읽을 수 없습니다: {error}', { error: cloudErrMsg(e) }), 5000)
     return false
   }
-  if (!F.handle || !F.handle.cloud) return false // 기다리는 동안 클라우드 연결이 끊겼다
+  if (!mirrorRemote()) return false // 기다리는 동안 클라우드 연결이 끊겼다
   if (r.body === null) {
     if (interactive) await modal({ title: tt('offidia 문서가 아닙니다'), body: tt('{name}에는 문서 블록(#{id})이 없습니다. 지금 열려 있는 이 HTML 파일을 선택하세요.', { name: hd.name, id: DOC_BLOCK_ID }) })
     return false
@@ -106,7 +115,7 @@ async function mirrorStart(hd, interactive, how = 'auto') {
     const go = await modal({ title: tt('다른 내용이 든 파일입니다'),
       body: tt('{name}에는 지금 연 이 HTML 파일과 다른 문서가 들어 있습니다. 함께 저장하면 그 파일의 내용이 지금 화면으로 바뀌고, 되돌릴 수 없습니다.', { name: hd.name }),
       actions: [{ label: tt('취소'), value: false }, { label: tt('덮어쓰고 함께 저장'), value: true, danger: true }] })
-    if (!go || !F.handle || !F.handle.cloud) return false
+    if (!go || !mirrorRemote()) return false
   }
   clearTimeout(MIRROR.timer)
   Object.assign(MIRROR, { handle: hd, known: hd, shell: r.shell, stamp: stampOf(file), body: r.body, assets: r.assets, rev: -1, doc: null, first: 0, error: null, stop: '' })
@@ -132,7 +141,7 @@ async function mirrorPick(startIn) {
 }
 /** 켜기(사용자가 골랐다): 기억한 이 파일부터, 안 되면 이 파일을 고르게 한다. 켜졌으면 true */
 async function mirrorEnable() {
-  if (!F.handle || !F.handle.cloud || !mirrorAvailable()) return false
+  if (!mirrorRemote() || !mirrorAvailable()) return false
   if (MIRROR.handle) return true
   const known = MIRROR.known || (await mirrorRecall())
   if (known) {
@@ -142,7 +151,8 @@ async function mirrorEnable() {
   }
   // 무엇을 고르는지 알리고, 단추를 누를 때(사용자 제스처 안에서) 선택 창을 연다: 연결하고 올리는 동안 제스처가 끝났을 수 있다
   const hd = await modal({ title: tt('이 HTML 파일에도 저장'),
-    body: h('p', { class: 'sc-lead', html: tt('지금 연 <b>{name}</b>을(를) 고르면 클라우드에 저장할 때 이 파일에도 함께 저장합니다.', { name: escapeHtml(FILE_NAME) }) }),
+    body: h('p', { class: 'sc-lead', html: byKind(F.handle, tt('지금 연 <b>{name}</b>을(를) 고르면 클라우드에 저장할 때 이 파일에도 함께 저장합니다.', { name: escapeHtml(FILE_NAME) }),
+      tt('지금 연 <b>{name}</b>을(를) 고르면 서버에 저장할 때 이 파일에도 함께 저장합니다.', { name: escapeHtml(FILE_NAME) })) }),
     actions: [{ label: tt('취소'), value: null }, { label: tt('파일 선택…'), primary: true, run: () => mirrorPick(known) }] })
   if (!hd) return false
   return (await mirrorStart(hd, true, 'picked')) === 'ok'
@@ -150,10 +160,10 @@ async function mirrorEnable() {
 /** 클라우드에 (다시) 이은 뒤: 이어 둔 파일에 켜 두었으면 다시 켠다. 권한이 남아 있으면 묻지 않는다.
  *  사용자가 고른 연결(interactive)이면 바로 묻고, 저절로 이은 것이면 알림의 [허용…]을 누를 때 묻는다 */
 async function mirrorResume(interactive) {
-  if (MIRROR.handle || !F.handle || !F.handle.cloud || !mirrorLinked()) return
+  if (MIRROR.handle || !mirrorRemote() || !mirrorLinked()) return
   const known = MIRROR.known || (await mirrorRecall())
   if (known && (await mirrorCanWrite(known)) && (await mirrorStart(known, false)) === 'ok') return
-  if (MIRROR.handle || !F.handle || !F.handle.cloud) return
+  if (MIRROR.handle || !mirrorRemote()) return
   if (interactive) { if (!(await mirrorEnable()) && !MIRROR.handle) { MIRROR.stop = 'need'; renderStatus() } return }
   MIRROR.stop = 'need'
   renderStatus()
@@ -170,7 +180,7 @@ function mirrorHalt(why) {
 }
 /** 다른 곳에서 바뀐 이 파일을 지금 화면으로 덮어쓰고 다시 함께 저장한다(알림의 [덮어쓰기]) */
 async function mirrorOverwrite() {
-  if (!MIRROR.known || MIRROR.handle || !F.handle || !F.handle.cloud) return
+  if (!MIRROR.known || MIRROR.handle || !mirrorRemote()) return
   if ((await mirrorStart(MIRROR.known, true, 'force')) === 'ok') toast(tt('이 HTML 파일을 지금 화면으로 덮어쓰고 다시 함께 저장합니다'), 4000)
 }
 /** 끄기(연결 메뉴): 이 파일에는 더 쓰지 않는다. 이 파일이 클라우드보다 앞서 있다는 표시(ahead)는 클라우드에 저장할 때 걷힌다 */
@@ -179,7 +189,7 @@ function mirrorDisable() {
   Object.assign(MIRROR, { handle: null, stop: '', error: null, first: 0 })
   mirrorLinkSet({ mirror: false })
   renderStatus()
-  toast(tt('이제 이 HTML 파일에는 저장하지 않습니다. 편집 내용은 클라우드에만 저장됩니다.'), 4000)
+  toast(byKind(F.handle || {}, tt('이제 이 HTML 파일에는 저장하지 않습니다. 편집 내용은 클라우드에만 저장됩니다.'), tt('이제 이 HTML 파일에는 저장하지 않습니다. 편집 내용은 서버에만 저장됩니다.')), 4000)
 }
 /** 클라우드 연결이 끊겼다(disconnect): 이 파일에도 쓰지 않는다. 켜 둔 것은 이어 둔 파일에 남아, 다시 이으면 켠다 */
 function mirrorStop() {
@@ -263,7 +273,7 @@ const mirrorWhy = () => (MIRROR.stop === 'changed' ? tt('다른 곳에서 바뀌
 const mirrorOk = () => !!MIRROR.handle && !MIRROR.error
 /** 상태 표시의 저장 대상 뒤에 붙는 말: 함께 저장 중이면 "+ 이 파일", 켜 두었는데 멈췄거나 쓰지 못하고 있으면 "· 이 파일 저장 멈춤" */
 function mirrorStatusTag() {
-  if (!F.handle || !F.handle.cloud) return ''
+  if (!mirrorRemote()) return ''
   return mirrorOk() ? ' + ' + tt('이 파일') : mirrorLinked() ? ' · ' + tt('이 파일 저장 멈춤') : ''
 }
 /** 이 환경에서는 함께 저장할 수 없는 이유(꺼진 채 누를 수 없는 스위치의 덧글 — mirrorAvailable) */
@@ -271,12 +281,12 @@ const mirrorNoWhy = () => (!hasFsa ? tt('Chrome · Edge에서만 쓸 수 있습�
 /** 연결 메뉴의 "이 HTML 파일" 항목: 켜고 끄는 스위치(켜면 이 파일을 골라 함께 저장), 멈췄으면 다시 시작.
  *  쓸 수 없는 환경이면 꺼진 스위치를 누를 수 없게 두고 이유를 단다: 이 파일에는 저장되지 않는다는 것을 메뉴에서 알 수 있게 */
 function mirrorMenuItems() {
-  if (!F.handle || !F.handle.cloud || window.offidiaMobile) return []
+  if (!mirrorRemote() || window.offidiaMobile) return []
   if (!mirrorAvailable()) return [{ label: tt('이 HTML 파일에도 저장'), icon: 'file-text', toggle: false, off: true, hint: mirrorNoWhy() }]
   const on = mirrorOk(), wanted = mirrorLinked()
-  const enabled = (ok) => { if (ok) toast(tt('이제 편집 내용을 클라우드와 이 HTML 파일에 함께 저장합니다'), 4000) }
+  const enabled = (ok) => { if (ok) toast(mirrorOnText(), 4000) }
   return [
-    { label: tt('이 HTML 파일에도 저장'), icon: 'file-text', toggle: wanted, hint: on ? FILE_NAME : wanted ? mirrorWhy() : tt('클라우드와 함께 이 파일에도 저장'),
+    { label: tt('이 HTML 파일에도 저장'), icon: 'file-text', toggle: wanted, hint: on ? FILE_NAME : wanted ? mirrorWhy() : byKind(F.handle, tt('클라우드와 함께 이 파일에도 저장'), tt('서버와 함께 이 파일에도 저장')),
       action: () => {
         if (wanted) { mirrorDisable(); return }
         void mirrorEnable().then(enabled)
@@ -286,7 +296,15 @@ function mirrorMenuItems() {
       action: () => { if (MIRROR.handle) void mirrorFlush(); else void mirrorEnable().then(enabled) } },
   ].filter(Boolean)
 }
-/** 연결 대화상자의 체크 줄: 켜면 바로 위의 경고(이 HTML 파일에는 저장되지 않는다 — cloudLocalNote)를 감춘다.
+/** 함께 저장을 켰을 때 알리는 글 */
+const mirrorOnText = () => byKind(F.handle || {}, tt('이제 편집 내용을 클라우드와 이 HTML 파일에 함께 저장합니다'), tt('이제 편집 내용을 서버와 이 HTML 파일에 함께 저장합니다'))
+/** 클라우드 · WebDAV 주소에 이은 뒤: 연결 대화상자에서 고른 대로 켜거나 끈다. 대화상자를 거치지 않았으면 이어 둔 설정대로(cloudMirrorAsk) */
+async function mirrorApplyAsk() {
+  if (cloudMirrorAsk === true) await mirrorEnable()
+  else if (cloudMirrorAsk === false) mirrorLinkSet({ mirror: false })
+  else await mirrorResume(true)
+}
+/** 연결 대화상자의 체크 줄(맨 아래, 단추 바로 위): 켜면 위쪽의 경고(이 HTML 파일에는 저장되지 않는다 — cloudLocalNote)를 감춘다.
  *  처음에는 이어 둔 파일의 설정, 없으면 마지막으로 고른 값 */
 function cloudMirrorRow(note) {
   if (!mirrorAvailable()) return null
@@ -297,6 +315,6 @@ function cloudMirrorRow(note) {
   box.addEventListener('change', sync)
   sync()
   const el = h('label', { class: 'cl-mirror' }, box, h('span', null, h('b', null, tt('이 HTML 파일에도 함께 저장')),
-    h('span', { class: 'x-note' }, tt('클라우드와 함께 지금 연 {name}에도 편집 내용을 저장합니다. 연결한 뒤 이 파일을 한 번 골라 쓰기 권한을 줍니다.', { name: FILE_NAME }))))
+    h('span', { class: 'x-note' }, tt('위에서 고른 곳과 함께 지금 연 {name}에도 편집 내용을 저장합니다. 연결한 뒤 이 파일을 한 번 골라 쓰기 권한을 줍니다.', { name: FILE_NAME }))))
   return { el, value: () => box.checked }
 }

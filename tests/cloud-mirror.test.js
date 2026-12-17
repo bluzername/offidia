@@ -7,6 +7,7 @@
 // - 저절로 다시 이으면 권한을 알림의 [허용…]에서 묻는다 · 그 전까지 상태 표시에 "이 파일 저장 멈춤"
 // - 다른 곳에서 이 파일을 고쳤으면 덮어쓰지 않고 멈춘다 → [덮어쓰기]
 // - 연결 메뉴에서 끄고 켜기 · 클라우드 연결을 끊으면 이 파일에 이어 계속 저장
+// - WebDAV 주소로 이을 때도 같은 체크(대화상자 맨 아래, 단추 바로 위) → 서버와 이 파일에 함께 · 오프라인 · 메뉴 · 끊으면 이 파일에
 const H = require('./lib/harness'), { ok, eq } = H
 const fs = require('fs'), crypto = require('crypto')
 const APP_KEY = 'dbx-app-key-mirror'
@@ -105,6 +106,13 @@ const FAKE_PICKER = () => {
   const primary = () => page.click('.modal .acts button.primary')
   const pick = (v = true) => page.evaluate((x) => { window.__pickOK = x }, v)
   const statusText = () => page.textContent('.status')
+  // 연결 대화상자의 "이 HTML 파일에도 함께 저장" 줄: 보이는지 · 단추 줄 바로 앞인지(스크롤되는 폼 밖) · 화면에서 단추 바로 위에 보이는지
+  const mirrorRowAt = () => page.evaluate(() => {
+    const r = document.querySelector('.modal .cl-mirror'), acts = document.querySelector('.modal .acts')
+    if (!r) return null
+    const gap = acts.getBoundingClientRect().top - r.getBoundingClientRect().bottom
+    return { shown: !r.hidden, last: acts.previousElementSibling === r && !r.closest('.cl-form'), aboveButtons: gap >= 0 && gap < 40 }
+  })
   const reload = async () => { await ev('S.reloading = true'); await page.reload(); await page.waitForFunction(() => !!window.offidia) }
   const openConn = async () => { await page.click('.status'); await page.waitForSelector('.menu.conn-menu') }
   const menuItems = () => page.evaluate(() => [...document.querySelectorAll('.menu.conn-menu .sec, .menu.conn-menu .item')].map((e) => (e.classList.contains('sec') ? '# ' + e.textContent : e.querySelector('.lb').firstChild.textContent + (e.getAttribute('aria-checked') === 'true' ? ' ✓' : ''))))
@@ -126,6 +134,7 @@ const FAKE_PICKER = () => {
   const row = await page.evaluate(() => { const r = document.querySelector('.modal .cl-mirror'); return r && { text: r.textContent, checked: r.querySelector('input').checked, warn: !document.querySelector('.modal .cl-local').hidden } })
   ok(row && /이 HTML 파일에도 함께 저장/.test(row.text) && /mirror\.html/.test(row.text), 'dialog: offers saving to this HTML file too, naming it', row)
   eq('dialog: off by default, warning shown', row && [row.checked, row.warn], [false, true])
+  eq('dialog: the row sits at the bottom, right above the buttons (not above the dropdown)', await mirrorRowAt(), { shown: true, last: true, aboveButtons: true })
   await page.click('.modal .cl-mirror input')
   eq('dialog: checking it hides the "not saved to this HTML file" warning', await page.evaluate(() => document.querySelector('.modal .cl-local').hidden), true)
   await page.waitForTimeout(300); await page.screenshot({ path: H.tmp('shot-mirror-dialog.png') })
@@ -253,6 +262,79 @@ const FAKE_PICKER = () => {
   await addText('MARK-LOCAL-ONLY')
   ok(await until(() => local().includes('MARK-LOCAL-ONLY')), 'disconnect: later edits saved to this file')
   ok(!f.content.includes('MARK-LOCAL-ONLY'), 'disconnect: not to the cloud')
+
+  // ---- WebDAV 주소: 같은 체크가 보이고(단추 바로 위), 서버와 이 파일에 함께 저장한다 ----
+  // 가짜 WebDAV 서버: 강한 ETag · If-Match · CORS(이 파일은 file:// 라 다른 출처). 처음 내용은 지금 이 파일과 같다(같은 문서)
+  const davAddr = 'https://dav-mirror.test/notes.html', davKey = 'offidia:dav-link:' + homeId
+  const W = { content: local(), tag: 1, down: false }
+  const davCors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, HEAD, PUT',
+    'access-control-allow-headers': 'Content-Type, If-Match', 'access-control-expose-headers': 'ETag' }
+  await ctx.route(davAddr, async (route) => {
+    const req = route.request(), m = req.method(), tag = '"w' + W.tag + '"'
+    if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: davCors })
+    if (W.down) return route.fulfill({ status: 503, headers: davCors, body: 'down' })
+    if (m === 'GET' || m === 'HEAD') return route.fulfill({ status: 200, headers: { ...davCors, etag: tag, 'content-type': 'text/html; charset=utf-8' }, body: W.content })
+    if (m === 'PUT') {
+      if ((await req.allHeaders())['if-match'] !== tag) return route.fulfill({ status: 412, headers: davCors })
+      W.content = req.postDataBuffer().toString('utf8'); W.tag++
+      return route.fulfill({ status: 204, headers: { ...davCors, etag: '"w' + W.tag + '"' } })
+    }
+    return route.fulfill({ status: 405, headers: davCors })
+  })
+  void ev('void cloudConnectFlow(null, null, true)')
+  await page.waitForSelector('.modal.cl-modal')
+  await page.selectOption('.cl-provider', 'webdav')
+  eq('webdav dialog: offers saving to this HTML file too, at the bottom right above the buttons', await mirrorRowAt(), { shown: true, last: true, aboveButtons: true })
+  await page.selectOption('.cl-provider', 'local')
+  eq('webdav dialog: not offered for this local file itself', (await mirrorRowAt()).shown, false)
+  await page.selectOption('.cl-provider', 'webdav')
+  if (!(await page.isChecked('.modal .cl-mirror input'))) await page.click('.modal .cl-mirror input')
+  await page.getByLabel('WebDAV 문서 주소').fill(davAddr)
+  await page.waitForTimeout(300); await page.screenshot({ path: H.tmp('shot-mirror-dav-dialog.png') })
+  eq('webdav dialog: the button says connect', await page.textContent('.modal .acts button.primary'), '연결')
+  await primary()
+  ok(await until(async () => { const s = await status(); return s.dav && s.mirror.on }), 'webdav: connected to the address and saving to this file too (file chosen before, no picker)')
+  ok(/서버와 이 HTML 파일에 함께 저장됩니다/.test(await toastText()), 'webdav: toast says edits go to the server and this file', await toastText())
+  eq('webdav: remembered for the address (mirror)', await ls(davKey), { url: davAddr, mirror: true })
+  ok(/dav-mirror\.test · notes\.html \+ 이 파일/.test(await statusText()), 'webdav status: shows "+ 이 파일"', await statusText())
+  ok(/이 HTML 파일에 실시간으로 저장됩니다/.test(await page.getAttribute('.status', 'title')), 'webdav status: tooltip says this HTML file is saved too', await page.getAttribute('.status', 'title'))
+  await addText('MARK-DAV')
+  ok(await until(() => W.content.includes('MARK-DAV') && local().includes('MARK-DAV')), 'webdav edit: saved to the server and to this HTML file')
+  ok(local().startsWith(shellHead), 'webdav edit: this file keeps its own app code byte for byte')
+
+  await openConn()
+  eq('webdav menu: disconnect, then the this-file switch (on)', await menuItems(), ['서버 연결 끊기', '이 HTML 파일에도 저장 ✓'])
+  await page.click('.menu.conn-menu .item:has-text("이 HTML 파일에도 저장")')
+  ok(/편집 내용은 서버에만 저장됩니다/.test(await toastText()), 'webdav menu off: toast says the server only', await toastText())
+  eq('webdav menu off: not saving, record forgets it', [(await status()).mirror.on, (await ls(davKey)).mirror], [false, undefined])
+  await addText('MARK-DAV-OFF')
+  ok(await until(() => W.content.includes('MARK-DAV-OFF')), 'webdav menu off: still saved to the server')
+  await sleep(600)
+  ok(!local().includes('MARK-DAV-OFF'), 'webdav menu off: not written to this file')
+  await openConn()
+  await page.click('.menu.conn-menu .item:has-text("이 HTML 파일에도 저장")')
+  ok(await until(async () => (await status()).mirror.on && local().includes('MARK-DAV-OFF')), 'webdav menu on: back on and catches up')
+  ok(await until(async () => /서버와 이 HTML 파일에 함께 저장합니다/.test(await toastText()), 3000), 'webdav menu on: toast', await toastText())
+
+  // 서버가 멈췄다: 이 파일에만 쓰고 앞서 있음을 남긴다 → 서버가 돌아오면 올리고 걷는다
+  W.down = true
+  await addText('MARK-DAV-OFFLINE')
+  ok(await until(() => local().includes('MARK-DAV-OFFLINE')), 'webdav offline: still saved to this HTML file')
+  ok(!W.content.includes('MARK-DAV-OFFLINE'), 'webdav offline: not on the server')
+  ok(await until(async () => (await ls(davKey)).ahead === true, 3000), 'webdav offline: record marks this file as ahead of the server')
+  W.down = false
+  ok(await until(() => W.content.includes('MARK-DAV-OFFLINE'), 15000), 'webdav back: the server gets the edit')
+  ok(await until(async () => (await ls(davKey)).ahead === undefined, 3000), 'webdav back: no longer ahead')
+
+  await addText('MARK-DAV-BEFORE-OFF')
+  await openConn()
+  await page.click('.menu.conn-menu .item:has-text("서버 연결 끊기")')
+  ok(await until(async () => { const s = await status(); return s.connected && !s.dav && s.file === 'mirror.html' }), 'webdav disconnect: now saving to this HTML file')
+  ok(local().includes('MARK-DAV-BEFORE-OFF'), 'webdav disconnect: pending edit written to this file first')
+  ok(await until(async () => /서버 연결을 끊었습니다. 이제 편집 내용은 이 HTML 파일에 저장됩니다/.test(await toastText()), 3000), 'webdav disconnect: toast says edits now go to this file', await toastText())
+  await addText('MARK-DAV-LOCAL-ONLY')
+  ok(await until(() => local().includes('MARK-DAV-LOCAL-ONLY')), 'webdav disconnect: later edits saved to this file')
+  ok(!W.content.includes('MARK-DAV-LOCAL-ONLY'), 'webdav disconnect: not to the server')
 
   ok(!errs.length, 'no console errors', errs.slice(0, 6))
   console.log('local writes:', writes)

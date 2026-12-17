@@ -79,9 +79,9 @@ function renderStatus() {
   const prog = busy && busy.shown ? busy : null, frac = prog ? prog.frac() : -1
   // 동기화 중에는 보기 모드에서도 보인다(오른쪽 위에서 진행을 볼 수 있게 — syncing이 edit-only를 이긴다)
   ui.status.className = 'status edit-only ' + cls + (sync ? ' syncing' : '')
-  // 클라우드: 이 HTML 파일에도 함께 저장하는지(cloud-mirror.js), 켜 두었는데 멈췄는지, 저장하지 않는지를 밝힌다
+  // 클라우드 · WebDAV 주소: 이 HTML 파일에도 함께 저장하는지(cloud-mirror.js), 켜 두었는데 멈췄는지, 저장하지 않는지를 밝힌다
   ui.status.title = (sync ? tt('{target}과(와) 동기화하는 중입니다', { target: sync.label })
-    : F.handle ? (F.handle.cloud && !window.offidiaMobile ? (mirrorOk() ? tt('편집 내용이 {name}과(와) 이 HTML 파일에 실시간으로 저장됩니다.', { name: handleLabel(F.handle) })
+    : F.handle ? (mirrorRemote() && !window.offidiaMobile ? (mirrorOk() ? tt('편집 내용이 {name}과(와) 이 HTML 파일에 실시간으로 저장됩니다.', { name: handleLabel(F.handle) })
     : mirrorLinked() ? tt('편집 내용이 {name}에 실시간으로 저장됩니다. 이 HTML 파일에는 지금 저장하지 못하고 있습니다. 상태 표시를 눌러 다시 시작하세요.', { name: handleLabel(F.handle) })
       : tt('편집 내용이 {name}에 실시간으로 저장됩니다. 이 HTML 파일에는 저장되지 않습니다.', { name: handleLabel(F.handle) }))
     : tt('편집 내용이 {name}에 실시간으로 저장됩니다', { name: handleLabel(F.handle) }))
@@ -105,18 +105,25 @@ function onStatusClick() {
   if (hasFsa || davMaybe()) connectFlow()
   else cloudConnectFlow(cloudLink())
 }
-/** 이어져 있을 때 상태 표시를 누르면: 연결 메뉴(끊기, 클라우드면 열 때 바로 연결 · 이 HTML 파일에도 저장 스위치 · 사본 다운로드) */
+/** 이어져 있을 때 상태 표시를 누르면: 연결 메뉴(끊기, 클라우드면 열 때 바로 연결 · 이 HTML 파일에도 저장 스위치 · 사본 다운로드,
+ *  WebDAV 주소면 이 HTML 파일에도 저장 스위치) */
 function openConnMenu() {
   const hd = F.handle
   openMenu(ui.status.getBoundingClientRect(), [
     hd.cloud ? cloudMenuItem()
-      : hd.dav ? { label: tt('서버 연결 끊기'), icon: '⛓', hint: handleLabel(hd), action: () => {
+      : hd.dav ? { label: tt('서버 연결 끊기'), icon: '⛓', hint: handleLabel(hd), action: async () => {
+        // 이 HTML 파일에도 함께 저장해 왔으면(cloud-mirror.js) 남은 변경을 마저 쓰고, 끊은 뒤에는 이 파일에 이어 계속 저장한다(클라우드와 같다)
+        const local = MIRROR.handle
+        if (local) { try { await mirrorFlush() } catch { /* 아래에서 이 파일에 이으며 다시 견준다 */ } }
+        if (F.handle !== hd) return
         disconnect(true)
+        if (local && (await adopt(local, false, false, true))) { toast(tt('서버 연결을 끊었습니다. 이제 편집 내용은 이 HTML 파일에 저장됩니다.'), 5000); return }
         toast(tt('서버 연결을 끊었습니다. 이후 편집 내용은 이 브라우저에 임시로 보관되고, 다음에 열 때도 서버에 저절로 잇지 않습니다'), 5000)
       } }
         : { label: tt('파일 연결 끊기'), icon: '⛓', hint: hd.name, action: () => { disconnect(true); toast(tt('파일 연결을 끊었습니다')) } },
     hd.cloud && cloudAutoMenuItem(),
     ...cloudCopyMenuItems(),
+    ...(hd.dav ? mirrorMenuItems() : []),
   ].filter(Boolean), { keyboard: true, cls: 'conn-menu' })
 }
 
@@ -168,7 +175,7 @@ async function writeNow() {
     F.error = null
     F.savedAt = new Date()
     if (S.rev === rev) { S.savedRev = rev; F.firstPending = 0; clearDraft() } // 쓰는 동안 들어온 변경은 다음 쓰기로(임시본도 그때 지운다)
-    if (handle.cloud) mirrorCloudSaved() // 이 HTML 파일이 클라우드보다 앞서 있던 것을 걷는다(cloud-mirror.js)
+    if (mirrorRemote(handle)) mirrorCloudSaved() // 이 HTML 파일이 클라우드보다 앞서 있던 것을 걷는다(cloud-mirror.js)
     docSizeSeen(o.size) // 문서 하나에 담을 수 있는 크기에 가까우면 알린다(doc-split.js)
   } catch (err) {
     if (F.handle !== handle) return

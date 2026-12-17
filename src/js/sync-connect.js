@@ -97,7 +97,7 @@ async function adopt(handle, interactive, trusted = false, own = false) {
   F.lastBody = block
   F.lastAssets = r.assets
   F.size = file.size || 0
-  F.own = !handle.cloud && isOwnBlock(block)
+  F.own = !handle.cloud && !handle.davTarget && isOwnBlock(block) // 주소로 이은 WebDAV 파일은 같은 문서여도 이 페이지 자신의 파일이 아니다
   if (action === 'load') {
     applyDisk(disk, r, file)
     // 서버(sync-dav.js)의 파일은 이 페이지 자신의 파일이다: 서버 쪽이 더 새로웠을 뿐 다른 곳에서 이어 온 문서가 아니다

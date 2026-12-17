@@ -2759,7 +2759,13 @@ I18N.en = {
   '새 문서는 이 HTML 파일과 따로입니다': 'A new document is separate from this HTML file',
   '로컬 파일로 열었을 때만 쓸 수 있습니다': 'Only available when opened as a local file',
   '이 HTML 파일에도 함께 저장': 'Also save to this HTML file',
-  '클라우드와 함께 지금 연 {name}에도 편집 내용을 저장합니다. 연결한 뒤 이 파일을 한 번 골라 쓰기 권한을 줍니다.': 'Edits are saved to {name}, the file you opened, as well as the cloud. After connecting, choose this file once to grant write access.',
+  '위에서 고른 곳과 함께 지금 연 {name}에도 편집 내용을 저장합니다. 연결한 뒤 이 파일을 한 번 골라 쓰기 권한을 줍니다.': 'Edits are saved to {name}, the file you opened, as well as the place chosen above. After connecting, choose this file once to grant write access.',
+  '{target}에 연결했습니다. 편집 내용이 서버와 이 HTML 파일에 함께 저장됩니다': 'Connected to {target}. Edits are saved to both the server and this HTML file',
+  '서버 연결을 끊었습니다. 이제 편집 내용은 이 HTML 파일에 저장됩니다.': 'Disconnected from the server. Edits are now saved to this HTML file.',
+  '지금 연 <b>{name}</b>을(를) 고르면 서버에 저장할 때 이 파일에도 함께 저장합니다.': 'Choose <b>{name}</b>, the file you opened, and edits will be saved to it whenever they\'re saved to the server.',
+  '이제 이 HTML 파일에는 저장하지 않습니다. 편집 내용은 서버에만 저장됩니다.': 'No longer saving to this HTML file. Edits are saved only to the server.',
+  '서버와 함께 이 파일에도 저장': 'Save to this file as well as the server',
+  '이제 편집 내용을 서버와 이 HTML 파일에 함께 저장합니다': 'Edits are now saved to both the server and this HTML file',
 
   // sync-progress.js · sync-file.js — 동기화 중(다시 잇기 · 끊긴 뒤 다시 저장)
   '동기화 중…': 'Syncing…',

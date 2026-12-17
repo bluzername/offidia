@@ -3,6 +3,7 @@
 /* 내용이 길어도(앱 등록 정보 · 오류 안내) 버튼은 보이게: 본문만 스크롤한다 */
 .modal.cl-modal>.cl-form{overflow:auto;min-height:0;flex:1 1 auto;margin:0 -6px;padding:0 6px}
 .modal.cl-modal>h2,.modal.cl-modal>.acts{flex:none}
+.modal.cl-modal>.cl-mirror{flex:none;margin-top:14px} /* 이 HTML 파일에도 함께 저장: 스크롤되는 폼 밖, 단추 줄 바로 위 */
 .cl-form{gap:12px}
 .cl-form .x-row select{min-width:180px}
 .cl-prov{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
