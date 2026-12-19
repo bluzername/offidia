@@ -52,7 +52,7 @@
 .rlay .rl-head{display:flex;align-items:baseline;gap:8px;padding:4px 6px 6px;min-width:0}
 .rlay .rl-head .faint{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .rlay .rl-prop{display:flex;align-items:center;gap:4px;padding:2px 4px;min-width:0}
-.rlay .rl-prop .pn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.rlay .rl-prop .pn{flex:1;min-width:40px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 .rlay .rl-prop select{max-width:132px;font-size:12px}
 .rlay .rl-ic{padding:3px;width:24px;height:24px;display:inline-grid;place-items:center;flex:none}
 .rlay .rl-ic svg{width:13px;height:13px}
